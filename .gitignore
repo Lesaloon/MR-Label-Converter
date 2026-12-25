@@ -44,3 +44,6 @@ outputs/*
 
 # Ad-hoc conversion artifacts
 out.pdf
+
+# production secrets (pippin)
+secrets/
