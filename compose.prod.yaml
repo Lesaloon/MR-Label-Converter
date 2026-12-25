@@ -1,0 +1,55 @@
+# Production (pippin): images built by GitHub Actions (ghcr.io), reachable only
+# through the Cloudflare tunnel. No host ports are published.
+#
+# pippin-deploy writes .env with COMPOSE_FILE=compose.prod.yaml and IMAGE_TAG=sha-<commit>.
+# Secret: ./secrets/tunnel_token (mode 600, never committed).
+# Tunnel routes (Cloudflare): mrlabel.lesaloon.net    -> http://mrlabel-frontend:80
+#                             mrlabelapi.lesaloon.net -> http://mrlabel-backend:8000
+name: label-converter
+
+services:
+  mrlabel-backend:
+    image: ghcr.io/lesaloon/mr-label-converter/backend:${IMAGE_TAG:?set by pippin-deploy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+    restart: unless-stopped
+    security_opt: [no-new-privileges:true]
+    networks: [web]
+
+  mrlabel-frontend:
+    image: ghcr.io/lesaloon/mr-label-converter/frontend:${IMAGE_TAG:?set by pippin-deploy}
+    depends_on:
+      mrlabel-backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    restart: unless-stopped
+    security_opt: [no-new-privileges:true]
+    networks: [web]
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.10.5@sha256:1b1d34d0a9c0bfca9de72db8460d328db3f19edd2b96169114e3e893a97bbe53
+    user: "1000:1000"
+    command: tunnel --no-autoupdate run --token-file /run/secrets/tunnel_token
+    secrets: [tunnel_token]
+    depends_on:
+      mrlabel-frontend:
+        condition: service_healthy
+    restart: unless-stopped
+    security_opt: [no-new-privileges:true]
+    networks: [web]
+
+secrets:
+  tunnel_token:
+    file: ./secrets/tunnel_token
+
+networks:
+  web: {}
